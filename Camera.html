@@ -1,0 +1,193 @@
+
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Scanner Barcode Toko Sembako</title>
+  <script src="https://unpkg.com/html5-qrcode"></script>
+  <style>
+    body {
+      font-family: Arial, sans-serif;
+      background: #f4f6f9;
+      margin: 0;
+      padding: 20px;
+      text-align: center;
+    }
+    .container {
+      max-width: 500px;
+      margin: auto;
+      background: white;
+      padding: 20px;
+      border-radius: 14px;
+      box-shadow: 0 3px 15px #0002;
+    }
+    h2 { color: #222; }
+    #reader {
+      width: 100%;
+      margin: 15px auto;
+    }
+    button {
+      border: 0;
+      border-radius: 8px;
+      padding: 12px 18px;
+      margin: 5px;
+      font-size: 15px;
+      cursor: pointer;
+    }
+    .start { background: #198754; color: white; }
+    .stop { background: #dc3545; color: white; }
+    .send { background: #0d6efd; color: white; }
+    input {
+      box-sizing: border-box;
+      width: 100%;
+      padding: 12px;
+      margin: 10px 0;
+      border: 1px solid #ccc;
+      border-radius: 8px;
+      font-size: 16px;
+    }
+    #status { color: #555; }
+  </style>
+</head>
+<body>
+<div class="container">
+  <h2>Scanner Barcode</h2>
+  <p>Scanner Barcode Toko Sembako</p>
+
+  <div id="reader"></div>
+
+  <button class="start" onclick="startCamera()">Buka Kamera</button>
+  <button class="stop" onclick="stopCamera()">Tutup Kamera</button>
+
+  <p id="status">Kamera belum dibuka.</p>
+
+  <input id="manualBarcode"
+    type="text"
+    placeholder="Atau masukkan kode barcode">
+
+  <button class="send" onclick="sendBarcode()">
+    Kirim Barcode
+  </button>
+</div>
+
+<script>
+  let scanner = null;
+  let scannedCode = "";
+  let returnOrigin = "";
+  let mode = "kasir";
+
+  const params = new URLSearchParams(location.search);
+  const requestedOrigin = params.get("returnOrigin");
+
+  if (requestedOrigin) {
+    try {
+      const parsed = new URL(requestedOrigin);
+      if (parsed.protocol === "https:" &&
+          parsed.origin === requestedOrigin) {
+        returnOrigin = parsed.origin;
+      }
+    } catch (e) {}
+  }
+
+  if (params.get("mode") === "product") {
+    mode = "product";
+  }
+
+  function status(message) {
+    document.getElementById("status").textContent = message;
+  }
+
+  async function startCamera() {
+    if (typeof Html5Qrcode === "undefined") {
+      status("Pemindai gagal dimuat. Periksa koneksi internet.");
+      return;
+    }
+
+    try {
+      if (!navigator.mediaDevices ||
+          !navigator.mediaDevices.getUserMedia) {
+        status("Browser tidak mendukung akses kamera.");
+        return;
+      }
+
+      scanner = new Html5Qrcode("reader");
+
+      const cameras = await Html5Qrcode.getCameras();
+
+      if (!cameras || cameras.length === 0) {
+        status("Kamera tidak ditemukan.");
+        return;
+      }
+
+      const camera = cameras.find(c =>
+        /back|rear|environment|belakang/i.test(c.label)
+      ) || cameras[0];
+
+      await scanner.start(
+        camera.id,
+        {
+          fps: 10,
+          qrbox: { width: 280, height: 150 }
+        },
+        (decodedText) => {
+          scannedCode = String(decodedText).trim();
+          document.getElementById("manualBarcode").value =
+            scannedCode;
+          status("Barcode terbaca: " + scannedCode);
+          stopCamera();
+        },
+        () => {}
+      );
+
+      status("Kamera aktif. Arahkan ke barcode.");
+    } catch (error) {
+      status("Kamera gagal dibuka: " +
+        (error.message || error));
+    }
+  }
+
+  async function stopCamera() {
+    if (scanner) {
+      try {
+        if (scanner.isScanning) {
+          await scanner.stop();
+        }
+        scanner.clear();
+      } catch (e) {}
+      scanner = null;
+    }
+  }
+
+  function sendBarcode() {
+    const code = document.getElementById("manualBarcode")
+      .value.trim();
+
+    if (!code) {
+      status("Barcode belum tersedia.");
+      return;
+    }
+
+    if (!returnOrigin || !window.opener ||
+        window.opener.closed) {
+      status("Halaman aplikasi utama belum terhubung.");
+      return;
+    }
+
+    window.opener.postMessage({
+      type: "TOKO_SEMBAKO_BARCODE",
+      barcode: code,
+      mode: mode
+    }, returnOrigin);
+
+    status("Barcode dikirim ke aplikasi.");
+  }
+
+  window.addEventListener("beforeunload", () => {
+    if (scanner && scanner.isScanning) {
+      scanner.stop().catch(() => {});
+    }
+  });
+</script>
+</body>
+</html>
